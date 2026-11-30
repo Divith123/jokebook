@@ -43,18 +43,20 @@ npm run verify
 
 ## Starter and catalog changes
 
-`docs/STACK.md` is the canonical catalog. Starter releases under `starter/<revision>/` are versioned artifacts, not scratch space.
+`catalogs/<revision>/STACK.md` is the canonical catalog. Starter releases under `starter/<revision>/` and catalog revisions are versioned artifacts, not scratch space.
 
 If you change the catalog or a starter surface:
 
 1. Regenerate with the upstream generator recorded in the provenance table.
-2. Update the affected starter revision and `starter/<revision>/` files.
-3. Recompute the catalog SHA-256 and update `release.stackSha256` in `src/index.ts`, the starter markers and the provenance documentation.
-4. Regenerate `dist/starter-<revision>-*.tgz` with `npm run build`.
-5. Verify every claimed preset: frozen install, Svelte check and build, Cargo checks and tests, and the native build you changed.
-6. Run the full `init` flow for each claimed preset and confirm both skill installs, the two-line `AGENTS.md` and the catalog digest.
+2. Add a new `starter/<revision>/` directory and update the affected surface files. Never edit a released revision.
+3. Add a new `catalogs/<catalog>/STACK.md`, including the `jokebook-catalog` metadata block when the revision is not the frozen `1.0.0` catalog.
+4. Update `jokebook.catalog` and `jokebook.starter` in `package.json`, and bump the package version when the release changes.
+5. Regenerate `dist/catalog/` and `dist/starters/` with `npm run build`.
+6. Verify every claimed preset: frozen install, Svelte check and build, Cargo checks and tests, and the native build you changed.
+7. Run the full `init` flow for each claimed preset and confirm both skill installs, the catalog-aware `AGENTS.md`, the catalog digest and `jokebook upgrade --check`.
+8. Test an upgrade from the previous bundled revision, including a clean apply and a conflict refusal.
 
-Do not edit a released starter revision in place. Publish a new revision so existing products keep their recorded catalog.
+Generated products keep their recorded catalog revision and hash. A catalog-only change can upgrade without a new starter revision; a source change needs a new starter revision and the old one stays bundled as the upgrade base.
 
 ## Tests that need the real toolchain
 
@@ -74,6 +76,7 @@ pnpm install --frozen-lockfile
 pnpm check
 pnpm build
 cargo test --locked --workspace
+jokebook upgrade --check --json
 
 # Native targets when the host has the prerequisites
 pnpm --filter desktop check

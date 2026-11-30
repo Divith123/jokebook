@@ -1,7 +1,7 @@
 {
   "name": "@divithselvam/jokebook",
   "description": "Versioned project generator for SvelteKit, Rust/Axum, PostgreSQL, Tauri and shared-Swift native mobile monorepos",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Divithselvam",
   "type": "module",
   "bin": {
@@ -45,9 +45,24 @@
   "files": [
     "bin/run.js",
     "dist",
-    "docs/STACK.md",
     "CHANGELOG.md"
   ],
+  "jokebook": {
+    "catalog": "1.1.0",
+    "starter": "1.1.0",
+    "pnpm": "12.25.1",
+    "skillsCli": "1.9.1",
+    "skills": [
+      {
+        "name": "blame-the-intern",
+        "repo": "Divith123/skills"
+      },
+      {
+        "name": "modern-web-guidance",
+        "repo": "googlechrome/modern-web-guidance"
+      }
+    ]
+  },
   "oclif": {
     "bin": "jokebook",
     "dirname": "jokebook",
@@ -60,14 +75,14 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && npm run build:starter",
-    "build:starter": "COPYFILE_DISABLE=1 tar --exclude=.DS_Store --exclude='._*' --exclude=.idea --exclude=.vscode --exclude=node_modules --exclude=.svelte-kit --exclude=.vite --exclude=.gradle --exclude=.kotlin --exclude=local.properties --exclude=target --exclude=build --exclude=gen --exclude=xcuserdata --exclude=.build --exclude=.swiftpm --exclude=DerivedData --exclude='*.xcodeproj' -czf dist/starter-1.0.0-web.tgz --directory starter/1.0.0/web . && COPYFILE_DISABLE=1 tar --exclude=.DS_Store --exclude='._*' --exclude=.idea --exclude=.vscode --exclude=node_modules --exclude=.svelte-kit --exclude=.vite --exclude=.gradle --exclude=.kotlin --exclude=local.properties --exclude=target --exclude=build --exclude=gen --exclude=xcuserdata --exclude=.build --exclude=.swiftpm --exclude=DerivedData --exclude='*.xcodeproj' -czf dist/starter-1.0.0-desktop.tgz --directory starter/1.0.0/desktop . && COPYFILE_DISABLE=1 tar --exclude=.DS_Store --exclude='._*' --exclude=.idea --exclude=.vscode --exclude=node_modules --exclude=.svelte-kit --exclude=.vite --exclude=.gradle --exclude=.kotlin --exclude=local.properties --exclude=target --exclude=build --exclude=gen --exclude=xcuserdata --exclude=.build --exclude=.swiftpm --exclude=DerivedData --exclude='*.xcodeproj' -czf dist/starter-1.0.0-mobile.tgz --directory starter/1.0.0 mobile",
+    "build": "node scripts/build.mjs",
     "prepack": "npm run build",
     "test": "npm run build && node --test 'test/**/*.test.ts'",
     "lint": "eslint src test scripts",
     "verify": "npm run lint && npm test && npm run verify:package",
     "verify:package": "node scripts/verify-package.mjs",
-    "prepublishOnly": "npm run verify"
+    "prepublishOnly": "npm run verify",
+    "build:release": "node scripts/build-release.mjs"
   },
   "dependencies": {
     "@clack/prompts": "1.9.0",

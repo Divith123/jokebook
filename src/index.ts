@@ -2,22 +2,42 @@ import {isCI} from 'ci-info'
 import {execa} from 'execa'
 import {createHash} from 'node:crypto'
 import {lstat, readdir, readFile, realpath} from 'node:fs/promises'
+import {createRequire} from 'node:module'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {stripVTControlCharacters} from 'node:util'
 
-export const release = {
-  node: '26.13.1',
-  pnpm: '12.25.1',
-  revision: '1.0.0',
-  skillsCli: '1.9.1',
-  stackSha256: '850953320cc8e9093b9c3286e4279596dbdd274319e2b60ab648977ae4e90307',
-} as const
+type Skill = {name: string; repo: string}
+type PackageManifest = {
+  engines: {node: string; npm: string}
+  jokebook: {
+    catalog: string
+    pnpm: string
+    skills: Skill[]
+    skillsCli: string
+    starter: string
+  }
+  version: string
+}
 
-export const skills = [
-  {name: 'blame-the-intern', repo: 'Divith123/skills'},
-  {name: 'modern-web-guidance', repo: 'googlechrome/modern-web-guidance'},
-] as const
+const manifest = createRequire(import.meta.url)('../package.json') as PackageManifest
+const config = manifest.jokebook
+if (!config?.catalog || !config.starter || !config.pnpm || !config.skillsCli || !manifest.engines?.node ||
+    !manifest.engines.npm || !manifest.version) {
+  throw new Error('package.json is missing the release metadata Jokebook needs.')
+}
+
+export const release = Object.freeze({
+  catalog: config.catalog,
+  node: manifest.engines.node,
+  npm: manifest.engines.npm,
+  pnpm: config.pnpm,
+  revision: config.starter,
+  skillsCli: config.skillsCli,
+  version: manifest.version,
+})
+
+export const {skills} = config
 
 export const presets = {
   desktop: 'Web foundation and Tauri desktop',
@@ -36,12 +56,13 @@ export type Settings = {
 }
 
 export type ProductMarker = {
+  catalog?: string
   preset: string
   stackSha256: string
   starter: string
 }
 
-type Product = {
+export type Product = {
   cwd: string
   marker: ProductMarker
 }
@@ -99,7 +120,16 @@ export class Workflow {
     const result = await execa(binary, args, {
       cancelSignal: options.signal ?? this.controller.signal,
       cwd,
-      env: {CI: 'true', FORCE_COLOR: undefined, GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1'},
+      env: {
+        CI: 'true',
+        FORCE_COLOR: undefined,
+        GIT_TERMINAL_PROMPT: '0',
+        NO_COLOR: '1',
+        // `npm exec --package=@divithselvam/jokebook` exports this to the CLI.
+        // If it reaches the nested `npx skills@...` call, npx tries to run the
+        // outer package instead of the requested skills CLI.
+        npm_config_package: undefined,
+      },
       reject: false,
       stdin: 'ignore',
       timeout: 300_000,
@@ -217,9 +247,9 @@ export async function readJson<T>(file: string): Promise<T> {
 
 export async function findProduct(start = process.cwd()): Promise<Product | undefined> {
   try {
-    const manifest = await readJson<{jokebook?: ProductMarker}>(path.resolve(start, 'package.json'))
-    if (manifest.jokebook?.starter && manifest.jokebook.stackSha256) {
-      return {cwd: start, marker: manifest.jokebook}
+    const productManifest = await readJson<{jokebook?: ProductMarker}>(path.resolve(start, 'package.json'))
+    if (productManifest.jokebook?.starter && productManifest.jokebook.stackSha256) {
+      return {cwd: start, marker: productManifest.jokebook}
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
@@ -229,12 +259,58 @@ export async function findProduct(start = process.cwd()): Promise<Product | unde
   return parent === start ? undefined : findProduct(parent)
 }
 
+type CatalogIndex = {catalog: string; sha256: string}
+
+async function readCatalog(file: string): Promise<string> {
+  try {
+    return await readFile(file, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Issue('The bundled catalog is missing from this package. Reinstall Jokebook or run npm run build.')
+    }
+
+    throw error
+  }
+}
+
 export async function catalogDocument(product?: Product) {
-  const source = product ? path.resolve(product.cwd, 'STACK.md') : packageFile('../docs/STACK.md')
-  const text = await readFile(source, 'utf8')
+  if (product) {
+    let text: string
+    try {
+      text = await readFile(path.resolve(product.cwd, 'STACK.md'), 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new Issue('STACK.md is missing from this product. Restore the catalog recorded in package.json before continuing.')
+      }
+
+      throw error
+    }
+
+    const digest = createHash('sha256').update(text).digest('hex')
+    if (digest !== product.marker.stackSha256) {
+      throw new Issue('STACK.md differs from the recorded revision. Restore the original catalog before continuing.')
+    }
+
+    return {digest, text}
+  }
+
+  const index = await readJson<CatalogIndex>(packageFile('../dist/catalog/index.json')).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Issue('The bundled catalog index is missing from this package. Reinstall Jokebook or run npm run build.')
+    }
+
+    throw error
+  })
+  if (index.catalog !== release.catalog) {
+    throw new Issue(`The bundled catalog is ${index.catalog}, but this CLI requires ${release.catalog}. Reinstall Jokebook.`)
+  }
+
+  const text = await readCatalog(packageFile('../dist/catalog/STACK.md'))
   const digest = createHash('sha256').update(text).digest('hex')
-  const expected = product?.marker.stackSha256 ?? release.stackSha256
-  if (digest !== expected) throw new Issue('STACK.md differs from the recorded revision. Restore the original catalog before continuing.')
+  if (digest !== index.sha256) {
+    throw new Issue('The bundled catalog does not match its recorded SHA-256. Reinstall Jokebook.')
+  }
+
   return {digest, text}
 }
 

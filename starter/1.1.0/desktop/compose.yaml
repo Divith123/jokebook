@@ -1,0 +1,18 @@
+services:
+  db:
+    image: postgres:18.7
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: product
+      POSTGRES_DB: product
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your shell for local development}"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "product", "-d", "product"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+volumes:
+  pgdata:

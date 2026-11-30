@@ -1,0 +1,10 @@
+<resources>
+    <string name="greeting_eyebrow">Shared Swift core</string>
+    <string name="greeting_title">One core. Two native shells.</string>
+    <string name="greeting_intro">This screen is Jetpack Compose. The greeting and validation arrive from MobileCore, compiled by Swift for Android.</string>
+    <string name="greeting_name_label">Product name</string>
+    <string name="greeting_name_placeholder">acme</string>
+    <string name="greeting_name_helper">Lowercase letters, digits, and single hyphens.</string>
+    <string name="greeting_action">Say hello</string>
+    <string name="greeting_card_label">From Swift</string>
+</resources>

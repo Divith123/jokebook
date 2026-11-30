@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 
+import {readFile} from 'node:fs/promises'
+
 if (Object.hasOwn(process.env, 'NO_COLOR')) delete process.env.FORCE_COLOR
+const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 const {run, flush, Errors} = await import('@oclif/core')
 try {
   await run(process.argv.slice(2), import.meta.url)
@@ -14,7 +17,7 @@ try {
       stage: 'arguments',
       settings: null,
       destination: null,
-      starterRevision: '1.0.0',
+      starterRevision: manifest.jokebook?.starter ?? null,
       installedSkills: [],
       error: {message: error.message},
       usage: 'Try: jokebook --help',

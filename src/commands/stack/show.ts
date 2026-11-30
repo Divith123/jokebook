@@ -24,6 +24,7 @@ export default class Show extends Command {
       return [
         row.capability,
         row.selection,
+        `Versions: ${row.versions.join(', ') || 'Not pinned'}`,
         `Workspace: ${row.workspace}`,
         `Status: ${row.status}`,
         `Setup: ${row.setup}`,

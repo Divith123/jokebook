@@ -1,15 +1,15 @@
 import * as prompts from '@clack/prompts'
 import {Args, Command, Flags} from '@oclif/core'
-import {copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, rmdir, writeFile} from 'node:fs/promises'
+import {lstat, mkdtemp, readFile, rename, rm, rmdir, writeFile} from 'node:fs/promises'
 import path from 'node:path'
-import {x as extract} from 'tar'
+
+import type {CatalogRecipe} from './stack/list.js'
 
 import {
   assertDestination,
   catalogDocument,
   Issue,
   isUnattended,
-  packageFile,
   type Preset,
   presets,
   readJson,
@@ -19,7 +19,8 @@ import {
   skills,
   Workflow,
 } from '../index.js'
-import {applyRecipe, recipeName, recipePackage, resolveRecipe} from './add.js'
+import {extractStarter} from '../starter.js'
+import {applyRecipe, catalogRecipes, resolveRecipe} from './add.js'
 
 const usage = 'Try: jokebook init my-product --preset web --dir ./my-product --no-interactive'
 const presetNames = Object.keys(presets) as Preset[]
@@ -65,10 +66,10 @@ async function promptPreset(): Promise<Preset> {
   }))
 }
 
-async function promptRecipes(): Promise<string[]> {
+async function promptRecipes(recipes: CatalogRecipe[]): Promise<string[]> {
   return answered(await prompts.multiselect<string>({
     message: 'Optional recipes',
-    options: [{hint: 'Browser-side input validation', label: recipePackage, value: recipeName}],
+    options: recipes.map(({id, package: packageName, summary}) => ({hint: summary, label: packageName, value: id})),
     required: false,
   }))
 }
@@ -124,34 +125,22 @@ async function installSkills(workflow: Workflow, stage: string) {
 async function applyRecipes(workflow: Workflow, stage: string, recipes: string[], index = 0): Promise<void> {
   const recipe = recipes[index]
   if (!recipe) return
-  await applyRecipe(workflow, stage, recipe, false)
+  await applyRecipe(workflow, stage, await resolveRecipe(recipe), false)
   await applyRecipes(workflow, stage, recipes, index + 1)
 }
 
 async function materialize(workflow: Workflow, settings: Settings) {
   const {destination, preset, product, recipes} = settings
   const isDesktop = ['desktop', 'full'].includes(preset)
-  const isMobile = ['full', 'mobile'].includes(preset)
   workflow.stage = 'generation'
   const stage = await mkdtemp(path.join(path.dirname(destination), '.jokebook-'))
   try {
-    const archive = isDesktop ? 'desktop' : 'web'
-    await extract({cwd: stage, file: packageFile(`./starter-${release.revision}-${archive}.tgz`), strict: true})
-    if (isMobile) {
-      const apps = path.join(stage, 'apps')
-      await mkdir(apps, {recursive: true})
-      await extract({
-        cwd: apps,
-        file: packageFile(`./starter-${release.revision}-mobile.tgz`),
-        strict: true,
-      })
-    }
-
-    await catalogDocument()
-    await copyFile(packageFile('../docs/STACK.md'), path.join(stage, 'STACK.md'))
+    await extractStarter(release.revision, preset, stage)
+    const {digest, text} = await catalogDocument()
+    await writeFile(path.join(stage, 'STACK.md'), text)
     const manifest = path.join(stage, 'package.json')
     const starterManifest = await readJson<Record<string, unknown>>(manifest)
-    const marker = {preset, stackSha256: release.stackSha256, starter: release.revision}
+    const marker = {catalog: release.catalog, preset, stackSha256: digest, starter: release.revision}
     await writeFile(manifest, JSON.stringify({...starterManifest, jokebook: marker, name: product}, null, 2) + '\n')
     if (isDesktop) {
       const configFile = path.join(stage, 'apps/desktop/src-tauri/tauri.conf.json')
@@ -197,7 +186,7 @@ export default class Init extends Command {
     json: Flags.boolean({description: 'Emit a single JSON result without prompts'}),
     'no-interactive': Flags.boolean({description: 'Resolve input without prompts'}),
     preset: Flags.string({description: 'Surface preset (default: web)', options: presetNames}),
-    with: Flags.string({description: `Apply ${recipeName} (repeat for each recipe)`, multiple: true}),
+    with: Flags.string({description: 'Apply an automated catalog recipe (repeat for each recipe)', multiple: true}),
   }
 
   async run() {
@@ -210,13 +199,14 @@ export default class Init extends Command {
       }
 
       await Promise.all((flags.with ?? []).map(async (recipe) => resolveRecipe(recipe)))
+      const catalog = catalogRecipes((await catalogDocument()).text)
       const product = args.product ?? (canPrompt ? await promptProduct() : undefined)
       if (!product) throw new Issue('Supply a product name in non-interactive mode.')
       const invalid = productError(product)
       if (invalid) throw new Issue(invalid)
       const dir = flags.dir ?? (canPrompt ? await promptDestination(product) : product)
       const preset = flags.preset as Preset | undefined ?? (canPrompt ? await promptPreset() : 'web')
-      const recipes = flags.with ?? (canPrompt ? await promptRecipes() : [])
+      const recipes = flags.with ?? (canPrompt ? await promptRecipes(catalog.recipes) : [])
       workflow.stage = 'destination'
       const settings: Settings = {
         destination: await resolveDestination(dir),

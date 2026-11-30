@@ -2,33 +2,40 @@
 
 Jokebook has two deliverables:
 
-1. A small oclif CLI that resolves, stages and verifies product generation.
-2. Versioned starter archives that contain the actual product workspace.
+1. A small oclif CLI that resolves, stages, verifies and upgrades product workspaces.
+2. Versioned starter archives and catalog revisions that contain the actual product sources and package guidance.
 
-The CLI does not generate application files at runtime. It extracts a verified starter revision, writes the product-specific marker and configuration, installs dependencies, applies supported recipes and installs the two project skills.
+The CLI does not generate application files at runtime. It extracts a verified starter revision, writes the product-specific marker and configuration, installs dependencies, applies supported recipes, installs the two project skills, and can later merge a newer bundled starter into the product.
 
 ## Repository layout
 
 ```text
 bin/run.js                 CLI entry point
-src/index.ts               release constants, workflow, destination and catalog helpers
+catalogs/<revision>/       canonical package and platform catalog per revision
+src/index.ts               release metadata, workflow, destination and catalog helpers
+src/starter.ts             starter index lookup and archive extraction
+src/upgrade.ts             upgrade planning, three-way merge and rollback
 src/commands/init.ts       generation command
 src/commands/add.ts        recipe inspection and application
+src/commands/upgrade.ts    upgrade command
 src/commands/stack/        catalog list and detail commands
-starter/1.0.0/             versioned starter sources
-docs/STACK.md              canonical package and platform catalog
+starter/<revision>/        versioned starter sources by surface
+scripts/build.mjs          TypeScript compilation and release assembly
+scripts/build-release.mjs  archives, catalog copy and generated indexes
 scripts/verify.mjs         local release gate
-scripts/verify-package.mjs packed-package smoke test
-test/                      CLI and catalog tests
+scripts/verify-package.mjs packed-package smoke test and tarball inspection
+test/                      CLI, catalog, archive and upgrade tests
 ```
 
-`npm run build` compiles `src/` into `dist/` and creates three starter archives:
+`npm run build` compiles `src/` into `dist/`, then `scripts/build-release.mjs`:
 
-- `starter-1.0.0-web.tgz`
-- `starter-1.0.0-desktop.tgz`
-- `starter-1.0.0-mobile.tgz`
+1. Reads `jokebook.starter` and `jokebook.catalog` from `package.json`.
+2. Verifies the pinned Node version in `.node-version` and `.nvmrc`.
+3. Copies `catalogs/<catalog>/STACK.md` to `dist/catalog/STACK.md` and writes `dist/catalog/index.json` with its SHA-256.
+4. Archives every directory under `starter/<revision>/` as `dist/starters/<revision>/<surface>.tgz`.
+5. Writes `dist/starters/index.json` with the current revision, all bundled revisions, their surfaces and the catalog digest.
 
-The desktop archive contains the web foundation plus the Tauri client. The mobile archive is an overlay rooted at `mobile/` and extracted into `apps/` for mobile and full presets, producing `apps/mobile/`. It contains a SwiftPM core, a SwiftUI iOS app and a Jetpack Compose Android app. Generated projects, Swift build caches, Gradle caches and Xcode projects are excluded from the archive. The published package contains the compiled CLI, the archives and the catalog, not the starter source tree.
+The desktop archive contains the web foundation plus the Tauri client. The mobile archive is an overlay rooted at `mobile/` and extracted into `apps/` for mobile and full presets, producing `apps/mobile/`. It contains a SwiftPM core, a SwiftUI iOS app and a Jetpack Compose Android app. Generated projects, Swift build caches, Gradle caches and Xcode projects are excluded from the archive. The published package contains the compiled CLI, the current catalog, every bundled starter archive and the two generated indexes; it does not contain the starter or catalog source trees.
 
 ## Generation flow
 
@@ -36,10 +43,10 @@ The desktop archive contains the web foundation plus the Tauri client. The mobil
 
 `materialize()` creates a temporary directory next to the destination. It then:
 
-1. Extracts the correct starter archive.
+1. Reads the starter index and extracts the selected surface.
 2. Extracts the mobile overlay when the preset needs it.
-3. Checks the bundled catalog hash.
-4. Copies `STACK.md` into the staged product.
+3. Validates the bundled catalog against `dist/catalog/index.json`.
+4. Copies the current `STACK.md` into the staged product.
 5. Writes the product name and `jokebook` marker into `package.json`.
 6. Rewrites the Tauri product name, identifier and window title when the desktop surface is present.
 7. Runs `pnpm install --frozen-lockfile`.
@@ -56,16 +63,32 @@ Each generated `package.json` contains:
 ```json
 {
   "jokebook": {
+    "catalog": "1.1.0",
     "preset": "web",
-    "stackSha256": "850953320cc8e9093b9c3286e4279596dbdd274319e2b60ab648977ae4e90307",
-    "starter": "1.0.0"
+    "stackSha256": "14f8bf06942076bf593e89e20f6413677fbf8f0cf4aee9151fbe87e604150e17",
+    "starter": "1.1.0"
   }
 }
 ```
 
 `findProduct()` walks upward from the current directory until it finds this marker. Commands then read the product's own `STACK.md` and compare its SHA-256 with the marker. A modified catalog stops the command instead of silently using different package guidance.
 
-## Skills
+Outside a product, `catalogDocument()` reads `dist/catalog/index.json`, requires the recorded revision to equal `jokebook.catalog` from `package.json`, and verifies `dist/catalog/STACK.md` against the recorded digest. A stale or edited package fails visibly.
+
+## Catalog parsing
+
+Catalog `1.1.0` carries a `<!-- jokebook-catalog ... -->` JSON block. It declares:
+
+- Each section heading, its table header and the workspace that owns its rows.
+- Each automated recipe: id, aliases, capability, implementation, package, summary and workspace.
+
+`compileCatalog()` verifies that every declared section exists, that declared tables are not used from the wrong section, and that capability ids are unique. Recipe metadata must point at a real capability, use a unique slug, declare a relative workspace path, and pin the exact package version in that capability's selection. A declaration that cannot be satisfied fails the command instead of falling back to invented guidance.
+
+Catalog `1.0.0` predates the metadata block. Its frozen section ownership map lives in `src/commands/stack/list.ts` and is used only when no metadata block is present. Every newer catalog must declare its own metadata.
+
+`stack list` returns every capability with its slug, section, selection, setup, versions, workspace, source line, links and status. `stack show` resolves the same rows by capability slug or unique package name. Automated recipes report their recipe id; other rows remain recommendations.
+
+## Skills and agent guidance
 
 `installSkill()` runs the pinned Skills CLI from the staging root with closed stdin:
 
@@ -80,21 +103,41 @@ It then verifies:
 - `skills-lock.json` records the expected source repository, `sourceType: "github"`, `installMode: "copy"` and a 40-character commit.
 - The installed skill is recorded in the JSON result.
 
-The starter's `AGENTS.md` is exactly two lines, one instruction per skill. It is shipped with the starter and never generated interactively.
+The starter's `AGENTS.md` tells agents to load both skills, treat `STACK.md` as the canonical catalog, and inspect upgrades before applying them. It is shipped with the starter and never generated interactively.
 
 ## Recipes
 
-`applyRecipe()` takes an exclusive `.jokebook-recipe-lock` directory, re-inspects the product under the lock, and applies only recipes with a real integration test. The supported recipe is `runtime-validation`:
+`resolveRecipe()` reads the recipe from catalog metadata. It matches the recipe id or an alias, finds the capability row, and extracts the exact package version from that row. `applyRecipe()` takes an exclusive `.jokebook-recipe-lock` directory, re-inspects the product under the lock, and applies only declarations whose implementation the CLI can verify.
 
-- Inspect `apps/web/package.json` for an existing Valibot declaration.
-- Refuse conflicting declarations.
-- Pin `valibot@1.5.0` with `pnpm --filter ./apps/web add --save-exact --lockfile-only`.
+The supported implementation is `valibot`:
+
+- Inspect the recipe workspace's `package.json` for an existing declaration.
+- Refuse declarations in a conflicting dependency group or at a different version.
+- Pin the catalog version with `pnpm --filter ./<workspace> add --save-exact --lockfile-only`.
 - Run `pnpm install --frozen-lockfile`.
-- Import and parse a value from `apps/web`.
+- Import and parse a value from the recipe workspace.
 - On failure, restore the original manifest and lockfile and reinstall the original dependency graph.
 - Remove the lock directory in a `finally` block.
 
-Repeating an applied recipe verifies the installation and reports `alreadyApplied: true` without changing files.
+Recipes require the product to use the CLI's current starter revision. Older products run `jokebook upgrade --apply` first. Repeating an applied recipe verifies the installation and reports `alreadyApplied: true` without changing files.
+
+## Upgrade planning and application
+
+`upgrade` compares the marker's starter revision with the CLI's current revision. If they match, it only checks the catalog digest and can perform a catalog-only update of `STACK.md` and the marker. If they differ, both revisions must be bundled in `dist/starters/`, and the command extracts the product preset's old and new surfaces into a temporary directory.
+
+Every starter path is planned with a three-way comparison of the product file, the bundled old starter and the bundled new starter:
+
+- Unchanged product files take the new version.
+- Unchanged starter files keep local edits.
+- Both sides changed text files are merged with `git merge-file`.
+- `package.json` and `tauri.conf.json` are merged structurally, excluding the product marker, which is written from the target release.
+- Files added by the starter and already occupied locally are conflicts.
+- Files removed by the starter are removed only when the product copy matches the old starter.
+- Binary files changed on both sides are conflicts.
+
+A plan with conflicts has status `blocked`. `upgrade --check` prints the plan and writes nothing. `upgrade --apply` refuses a blocked plan before touching any file.
+
+`applyUpgrade()` validates that every target stays inside the product and is a regular file or absent, backs up each touched file, and writes through a temporary file plus rename. If any write or removal fails, every file that was already touched is restored from its backup. A successful apply writes a report under `.jokebook/`; a catalog-only update writes `.jokebook/catalog-<revision>.md` instead of an upgrade report.
 
 ## Failure and JSON contract
 
@@ -107,8 +150,8 @@ Error details include the stage, destination, starter revision, redacted command
 There is no hosted CI. `npm run verify` is the local gate:
 
 1. ESLint over `src`, `test` and `scripts`.
-2. TypeScript compilation, starter archive creation and the test suite.
-3. `scripts/verify-package.mjs`: pack the npm tarball, install it into a clean temporary directory, run `jokebook --version`, read the catalog and resolve a dry-run plan.
+2. TypeScript compilation, catalog and starter assembly, and the test suite.
+3. `scripts/verify-package.mjs`: pack the npm tarball, inspect its files and generated indexes, then run `jokebook --version`, `stack list`, `stack show`, an `init --dry-run` and an outside-product `upgrade` refusal from a clean temporary directory.
 
 `prepublishOnly` runs the same gate. A release additionally requires a real generation run, `swift test` for the shared core, an Xcode simulator test for the SwiftUI app and a Gradle debug, release and unit-test run for the Android app, an npm tarball inspection and a public publish dry run.
 

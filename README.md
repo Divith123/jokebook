@@ -5,7 +5,7 @@
 
 Jokebook is a versioned project generator for production-minded web products. One command creates a pnpm workspace with a SvelteKit web app, a Rust/Axum API, PostgreSQL development configuration, and optional Tauri desktop and shared-Swift native mobile clients.
 
-Every generated product carries a byte-for-byte copy of the architecture and package catalog it was built from, plus two project-local agent skills whose source commits are recorded in `skills-lock.json`. Generation is staged, checked, and moved into place only after dependency installation and skill verification succeed.
+Every generated product carries a byte-for-byte copy of the architecture and package catalog it was built from, plus two project-local agent skills whose source commits are recorded in `skills-lock.json`. Generation is staged, checked, and moved into place only after dependency installation and skill verification succeed. Existing products can merge a newer bundled starter with `jokebook upgrade` without discarding local edits.
 
 ## Requirements
 
@@ -51,6 +51,7 @@ jokebook init [product] [--preset web|desktop|mobile|full] [--dir <path>] [--wit
 jokebook stack list [--json]
 jokebook stack show <capability> [--json]
 jokebook add <recipe> [--no-interactive] [--json] [--dry-run]
+jokebook upgrade [--check | --apply] [--json]
 jokebook --help
 jokebook --version
 ```
@@ -69,13 +70,21 @@ The command exits `0` on success, `1` on failure and `130` on cancellation. `--j
 
 `stack list` and `stack show` are read-only. Inside a generated product they read that product's pinned `STACK.md` and verify its SHA-256. Elsewhere they read the catalog bundled with the CLI.
 
-`stack show` accepts a capability slug from `stack list` or a unique backticked package name. It reports the recommendation, version evidence, owning workspace, source rows and links, supported setup notes and verification status.
+Capability rows, sections, table headers, workspace ownership and automated recipes come from the catalog's machine-readable metadata. `stack show` accepts a capability slug from `stack list` or a unique backticked package name. It reports the recommendation, versions, owning workspace, source row and links, setup notes and recipe status.
 
 ### `add`
 
-`add runtime-validation` (alias `valibot`) resolves the catalog's exact Valibot 1.5.0 pin in `apps/web`, installs it with the product's pnpm workspace, and verifies a real import. It can also be selected with `init --with runtime-validation`. Repeating the recipe verifies the existing installation and makes no change.
+`add runtime-validation` (alias `valibot`) resolves the package and exact version declared by the catalog recipe, installs it in the recipe's workspace with the product's pnpm workspace, and verifies a real import. It can also be selected with `init --with runtime-validation`. Repeating the recipe verifies the existing installation and makes no change.
 
-Catalog capabilities without an automated recipe return their documented setup guidance and leave the product untouched. Run `add` from the product directory or any of its subdirectories.
+Automated recipes require the current starter revision. If the product is older, run `jokebook upgrade --apply` first. Catalog capabilities without an automated recipe return their documented setup guidance and leave the product untouched. Run `add` from the product directory or any of its subdirectories.
+
+### `upgrade`
+
+`upgrade --check` plans a three-way merge between the bundled old and new starters and reports added, updated, merged and removed files. It writes nothing. `upgrade --apply` writes the same plan only when there are no conflicts.
+
+Jokebook keeps local edits. Text files use `git merge-file`; `package.json` and `tauri.conf.json` use a semantic three-way merge; new and removed files are compared against the bundled old starter. A conflict blocks the whole plan: `--apply` refuses to change any file and exits non-zero. Applied writes are atomic, and a failed write restores every touched file from its backup.
+
+A completed upgrade writes a report under `.jokebook/`, updates the product marker and moves the pinned catalog when needed. A catalog-only release is handled without changing the starter revision. Review the report and `git diff`, run `pnpm install` if dependencies changed, then run the product checks.
 
 ## What a product contains
 
@@ -88,14 +97,14 @@ my-product/
   services/api/          Rust/Axum HTTP API
   packages/              Shared workspace packages
   STACK.md               Pinned architecture and package catalog
-  AGENTS.md              Two-line project instruction for coding agents
+  AGENTS.md              Agent guidance for the catalog and update workflow
   skills-lock.json       Skills CLI provenance for both project skills
   pnpm-workspace.yaml    One pnpm workspace and root lockfile
   Cargo.toml             Rust workspace
-  package.json           Product marker, preset and catalog hash
+  package.json           Product marker, preset, catalog revision and catalog hash
 ```
 
-The generated `README.md` covers development commands, the API and readiness endpoints, production static hosting, native prerequisites and catalog lookup commands.
+The generated `README.md` covers development commands, the API and readiness endpoints, production static hosting, native prerequisites, catalog lookup and the upgrade workflow.
 
 ## How generation works
 
@@ -111,11 +120,13 @@ If any step fails, the staging directory is removed and an existing empty destin
 
 ## Catalog and recipes
 
-`docs/STACK.md` is the canonical package and platform decision record. Starter 1.0.0 preserves the 30 November 2026 catalog at SHA-256 `850953320cc8e9093b9c3286e4279596dbdd274319e2b60ab648977ae4e90307`.
+The canonical catalog lives at `catalogs/<revision>/STACK.md`. Catalog `1.1.0` is the current revision, with SHA-256 `14f8bf06942076bf593e89e20f6413677fbf8f0cf4aee9151fbe87e604150e17`. Catalog `1.0.0` remains bundled as the frozen upgrade base at SHA-256 `850953320cc8e9093b9c3286e4279596dbdd274319e2b60ab648977ae4e90307`.
 
-Every generated product gets a byte-for-byte copy of that revision. The CLI refuses to continue if a product's `STACK.md` no longer matches the hash recorded in its `package.json`. Catalog rows are parsed into capability slugs, versions, workspace ownership, setup notes and source links by `jokebook stack list` and `jokebook stack show`.
+The `1.1.0` catalog adds a machine-readable `jokebook-catalog` block that declares section ownership, table headers and recipes. Its Markdown content is otherwise identical to `1.0.0`. The frozen `1.0.0` catalog predates that block, so the CLI keeps a clearly marked legacy section map for it only.
 
-`runtime-validation` is the only automated recipe in 1.0.0 because it has a real, repeatable integration test. Other capabilities remain documented recommendations; they are not installed blindly.
+Every generated product gets a byte-for-byte copy of the catalog bundled with its starter. The CLI refuses to continue if a product's `STACK.md` no longer matches the hash recorded in its `package.json`. The published package contains only the current catalog at `dist/catalog/STACK.md`; bundled starter revisions live under `dist/starters/<revision>/<surface>.tgz`.
+
+`runtime-validation` is the only automated recipe because it has a real, repeatable integration check. Other capabilities remain documented recommendations; they are not installed blindly. Recipe aliases, implementation, package, summary, workspace and capability target all come from the catalog metadata.
 
 ## Agent skills
 
@@ -124,12 +135,7 @@ Every real `init` installs these two skills with the pinned Skills CLI 1.9.1, fr
 - `Divith123/skills` → `blame-the-intern`
 - `googlechrome/modern-web-guidance` → `modern-web-guidance`
 
-Both use the project-local `universal` target and copy mode. Jokebook verifies each `SKILL.md` identity and the source repository and commit recorded by the Skills CLI. It then writes the starter's exact two-line `AGENTS.md`:
-
-```text
-Use `blame-the-intern` from `.agents/skills/blame-the-intern/SKILL.md` and read `STACK.md` before scaffolding or changing dependencies.
-Use `modern-web-guidance` from `.agents/skills/modern-web-guidance/SKILL.md` for browser UI, accessibility, and web performance.
-```
+Both use the project-local `universal` target and copy mode. Jokebook verifies each `SKILL.md` identity and the source repository and commit recorded by the Skills CLI. The starter's `AGENTS.md` then tells agents to load both skills, read `STACK.md` before scaffolding or changing dependencies, and use `jokebook upgrade --check` before `--apply`.
 
 No agent command or global skill installation is required after generation.
 
@@ -148,7 +154,7 @@ npm ci
 npm run verify
 ```
 
-`npm run verify` runs ESLint, the test suite and a packed-package smoke test. The smoke test builds the tarball, installs it into a clean temporary directory, runs `jokebook --version`, reads the full catalog and resolves a dry-run plan. `npm run verify:package` runs only that package check.
+`npm run verify` runs ESLint, the test suite and a packed-package smoke test. The smoke test packs the npm tarball, inspects its contents, checks the bundled catalog and starter indexes, then runs `jokebook --version`, `stack list`, `stack show`, an `init --dry-run` and an `upgrade` refusal outside a product. It also covers catalog-only and starter upgrades, conflict refusal, catalog parsing and archive contents. `npm run verify:package` runs only the package check.
 
 Before a release, inspect the package and run a publish dry run:
 
@@ -157,11 +163,11 @@ npm pack
 npm publish --access public --dry-run
 ```
 
-`prepublishOnly` runs `npm run verify`, so a publish cannot bypass the local gate. `npm run build` produces the compiled CLI and the three starter archives in `dist/`.
+`prepublishOnly` runs `npm run verify`, so a publish cannot bypass the local gate. `npm run build` compiles the CLI, copies the current catalog to `dist/catalog/` and creates a `web`, `desktop` and `mobile` archive for every bundled starter revision under `dist/starters/`. The old `1.0.0` revision stays available as the upgrade base.
 
 ## Starter provenance
 
-Starter **1.0.0** preserves the 30 November 2026 catalog at SHA-256 `850953320cc8e9093b9c3286e4279596dbdd274319e2b60ab648977ae4e90307`.
+Starter **1.1.0** reuses the verified `1.0.0` application sources. It updates `AGENTS.md` and the generated READMEs for the catalog and upgrade contract, and removes the placeholder catalog marker from `package.json` so generation writes the real marker. Starter **1.0.0** remains frozen with the 30 November 2026 catalog at SHA-256 `850953320cc8e9093b9c3286e4279596dbdd274319e2b60ab648977ae4e90307`.
 
 | Source | Generation |
 | --- | --- |
@@ -174,9 +180,9 @@ Starter **1.0.0** preserves the 30 November 2026 catalog at SHA-256 `850953320cc
 | Mobile | Hand-written SwiftPM `MobileCore` and `MobileCoreAndroid` targets, SwiftUI app, Jetpack Compose app, swift-java 0.7.0 JNI bindings, Swift 6.4.3, Kotlin 2.4.21, Compose BOM 2026.09.00, Gradle 9.5.0 and NDK r30 |
 | Skills | Vercel Skills CLI 1.9.1, run locally with `--agent universal --copy --yes` |
 
-Refresh starter sources with the upstream generators, verify the resulting workspace locks and target builds, then update the starter revision and catalog digest before packing. The Jokebook source repository uses npm to build and distribute the CLI; each generated product uses pnpm.
+Refresh starter sources with the upstream generators, verify the resulting workspace locks and target builds, then publish a new starter revision and catalog metadata before packing. The Jokebook source repository uses npm to build and distribute the CLI; each generated product uses pnpm.
 
-Release verification for 1.0.0 runs on macOS on Apple silicon. The CLI and starter use cross-platform Node APIs, but Linux and Windows native builds are not part of the 1.0.0 verification matrix. The generated README lists the host-specific prerequisites.
+Release verification for 1.1.0 runs on macOS on Apple silicon. The CLI and starter use cross-platform Node APIs, but Linux and Windows native builds are not part of the 1.1.0 verification matrix. The generated README lists the host-specific prerequisites.
 
 ## Contributing
 

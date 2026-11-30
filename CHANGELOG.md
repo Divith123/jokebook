@@ -2,6 +2,40 @@
 
 All notable changes to Jokebook are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-01
+
+### Added
+
+- `jokebook upgrade` with `--check` and `--apply`: three-way merge against the bundled old and new starters, structural merges for `package.json` and `tauri.conf.json`, automatic text merges with `git merge-file`, and conflict refusal.
+- Atomic upgrade writes with per-file backups, rollback after a failed write, path validation, and a report under `.jokebook/`.
+- Catalog-only updates when the catalog changes without a starter revision bump.
+- Machine-readable `jokebook-catalog` metadata in catalog 1.1.0, declaring section ownership, table headers and automated recipes.
+- A bundled starter index at `dist/starters/index.json` and per-revision archive paths at `dist/starters/<revision>/<surface>.tgz`.
+- Catalog-driven recipe resolution: ids, aliases, package, version, capability, summary and workspace come from the catalog instead of constants in commands.
+- Packed-package verification of the tarball layout, catalog hash, starter index, version output, `stack list`, `stack show`, `init --dry-run` and outside-product `upgrade` refusal.
+- Tests for catalog metadata, legacy catalog fallback, archive layout, clean upgrades, conflict refusal and catalog-only updates.
+
+### Changed
+
+- Package version and catalog/starter revisions are 1.1.0. Starter 1.1.0 reuses the verified 1.0.0 application sources; it updates agent guidance and generated READMEs and removes the placeholder catalog marker.
+- The npm package ships only the current catalog at `dist/catalog/STACK.md`; every bundled starter revision remains available for upgrades.
+- Generated `AGENTS.md` now explains the catalog contract, the upgrade check/apply workflow, conflict refusal and post-upgrade checks.
+- Recipe and archive selection no longer hardcode versioned packument strings, archive filenames, catalog hashes, workspace paths or status text.
+- `add` requires the current starter revision and tells older products to upgrade first.
+- Documentation, `CONTRIBUTING.md` and release checks describe the new build layout and upgrade lifecycle.
+
+### Fixed
+
+- Skill installation no longer fails when Jokebook itself runs through `npm exec --package=@divithselvam/jokebook`: the nested `npx` call no longer inherits npm's outer package selection.
+- Upgrade plans no longer report success while unresolved conflicts remain, and a failed apply no longer leaves a half-updated marker.
+- Starter extraction creates its destination before reading archives.
+- Previously stale release metadata in `package.json`, `bin/run.js` and the verify script is derived from the package manifest and generated indexes.
+
+### Security
+
+- Upgrade refuses absolute paths, paths that escape the product, and non-file replacement targets.
+- Upgrade restores every touched file when an application step fails.
+
 ## [1.0.0] - 2026-11-30
 
 ### Added
@@ -26,4 +60,5 @@ All notable changes to Jokebook are documented here. The format follows [Keep a 
 - Existing non-empty destinations are refused.
 - A staged product is moved into place only after dependency installation, recipe checks and both skill verifications succeed.
 
+[1.1.0]: https://github.com/Divith123/jokebook/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Divith123/jokebook/releases/tag/v1.0.0

@@ -1,0 +1,14 @@
+[package]
+name = "product-api"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+publish = false
+
+[dependencies]
+axum = "=0.8.9"
+product-core = { path = "../.." }
+serde = { version = "=1.0.229", features = ["derive"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }
+tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread", "net"] }
+tower-http = { version = "=0.7.1", features = ["fs"] }

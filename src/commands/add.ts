@@ -3,18 +3,28 @@ import {lstat, mkdir, readFile, rmdir, writeFile} from 'node:fs/promises'
 import path from 'node:path'
 
 import {catalogDocument, findProduct, Issue, readJson, release, slug, Workflow} from '../index.js'
-import {entries, lookup} from './stack/list.js'
+import {type CatalogRecipe, type CatalogRow, compileCatalog, lookup, recipeVersion} from './stack/list.js'
 
-export const recipeName = 'runtime-validation'
-export const recipePackage = 'valibot'
-const recipeVersion = '1.5.0'
+export type RecipeSpec = CatalogRecipe & {version: string}
+type Catalog = {recipes: CatalogRecipe[]; rows: CatalogRow[]}
 const usage = 'Try: jokebook add runtime-validation --no-interactive (from a Jokebook product)'
 type Manifest = Record<string, Record<string, string> | undefined>
 
-export async function resolveRecipe(name: string, product?: Awaited<ReturnType<typeof findProduct>>) {
-  if ([recipeName, recipePackage].includes(slug(name))) return recipeName
+export function catalogRecipes(markdown: string): Catalog {
+  const catalog = compileCatalog(markdown)
+  return {recipes: catalog.metadata?.recipes ?? [], rows: catalog.rows}
+}
+
+export async function resolveRecipe(name: string, product?: Awaited<ReturnType<typeof findProduct>>): Promise<RecipeSpec> {
   const {text} = await catalogDocument(product)
-  const capability = lookup(entries(text), name)
+  const catalog = catalogRecipes(text)
+  const id = slug(name)
+  const recipe = catalog.recipes.find(({aliases, id: recipeId}) => recipeId === id || aliases.includes(id))
+  if (recipe) {
+    return {...recipe, version: recipeVersion(catalog.rows, recipe)}
+  }
+
+  const capability = lookup(catalog.rows, name)
   if (capability) {
     throw new Issue('This capability requires manual integration. Follow the catalog setup instructions.', {capability})
   }
@@ -22,8 +32,8 @@ export async function resolveRecipe(name: string, product?: Awaited<ReturnType<t
   throw new Issue(`Unknown recipe "${name}". Run jokebook stack list to find a capability.`)
 }
 
-async function inspect(cwd: string) {
-  const workspace = path.join(cwd, 'apps/web')
+async function inspect(cwd: string, recipe: RecipeSpec) {
+  const workspace = path.join(cwd, recipe.workspace)
   const manifest = path.join(workspace, 'package.json')
   const lockfile = path.join(cwd, 'pnpm-lock.yaml')
   const root = path.join(cwd, 'package.json')
@@ -37,28 +47,28 @@ async function inspect(cwd: string) {
   const contents = await readFile(manifest, 'utf8')
   const data = JSON.parse(contents) as Manifest
   const declarations = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
-    .filter((group) => data[group]?.[recipePackage] !== undefined)
+    .filter((group) => data[group]?.[recipe.package] !== undefined)
   const isApplied = declarations.length === 1 && declarations[0] === 'dependencies' &&
-    data.dependencies?.[recipePackage] === recipeVersion
+    data.dependencies?.[recipe.package] === recipe.version
   if (!isApplied && declarations.length > 0) {
-    throw new Issue(`apps/web already declares ${recipePackage} in a conflicting form. Review that declaration before applying this recipe.`)
+    throw new Issue(`${recipe.workspace} already declares ${recipe.package} in a conflicting form. Review that declaration before applying this recipe.`)
   }
 
   return {contents, isApplied, lockfile, manifest}
 }
 
-export async function applyRecipe(workflow: Workflow, cwd: string, recipe: string, isDryRun: boolean) {
+export async function applyRecipe(workflow: Workflow, cwd: string, recipe: RecipeSpec, isDryRun: boolean) {
   workflow.stage = 'recipe-inspection'
-  if (recipe !== recipeName) throw new Issue(`Unknown verified recipe "${recipe}".`)
-  const current = await inspect(cwd)
-  const spec = `${recipePackage}@${recipeVersion}`
+  if (recipe.implementation !== 'valibot') throw new Issue(`Unknown recipe implementation "${recipe.implementation}".`)
+  const current = await inspect(cwd, recipe)
+  const spec = `${recipe.package}@${recipe.version}`
   const result = {
     alreadyApplied: current.isApplied,
     changed: !current.isApplied && !isDryRun,
     dryRun: isDryRun,
     package: spec,
-    recipe,
-    workspace: 'apps/web',
+    recipe: recipe.id,
+    workspace: recipe.workspace,
   }
   if (isDryRun) return result
 
@@ -74,23 +84,23 @@ export async function applyRecipe(workflow: Workflow, cwd: string, recipe: strin
   }
 
   try {
-    const {contents, isApplied, lockfile, manifest} = await inspect(cwd)
+    const {contents, isApplied, lockfile, manifest} = await inspect(cwd, recipe)
     const previousLock = await readFile(lockfile)
     workflow.stage = 'recipe-installation'
     try {
       if (!isApplied) {
-        await workflow.command('pnpm', ['--filter', './apps/web', 'add', '--save-exact', '--lockfile-only', spec], {
+        await workflow.command('pnpm', ['--filter', `./${recipe.workspace}`, 'add', '--save-exact', '--lockfile-only', spec], {
           cwd,
-          deliverable: `resolve ${spec} for apps/web`,
+          deliverable: `resolve ${spec} for ${recipe.workspace}`,
         })
       }
 
       await workflow.command('pnpm', ['install', '--frozen-lockfile'], {cwd, deliverable: 'install recipe dependencies'})
       workflow.stage = 'recipe-verification'
-      await workflow.command('pnpm', ['--filter', './apps/web', 'exec', 'node', '--input-type=module',
-        '-e', "import {parse, string} from 'valibot'; if (parse(string(), 'ready') !== 'ready') process.exit(1)"], {
+      await workflow.command('pnpm', ['--filter', `./${recipe.workspace}`, 'exec', 'node', '--input-type=module',
+        '-e', `import {parse, string} from '${recipe.package}'; if (parse(string(), 'ready') !== 'ready') process.exit(1)`], {
         cwd,
-        deliverable: `verify ${spec} from apps/web`,
+        deliverable: `verify ${spec} from ${recipe.workspace}`,
       })
       return {...result, alreadyApplied: isApplied, changed: !isApplied}
     } catch (error) {

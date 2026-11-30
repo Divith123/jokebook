@@ -1,0 +1,54 @@
+name: JokebookMobile
+options:
+  bundleIdPrefix: dev.jokebook
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "27.2"
+packages:
+  MobileCore:
+    path: ../core
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+targets:
+  JokebookMobile:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/JokebookMobile
+    dependencies:
+      - package: MobileCore
+        product: MobileCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.jokebook.mobile
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Jokebook Mobile
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+  JokebookMobileTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/JokebookMobileTests
+    dependencies:
+      - target: JokebookMobile
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.jokebook.mobile.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  JokebookMobile:
+    build:
+      targets:
+        JokebookMobile: all
+        JokebookMobileTests: [test]
+    test:
+      targets:
+        - JokebookMobileTests

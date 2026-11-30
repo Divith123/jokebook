@@ -1,0 +1,26 @@
+{
+  "name": "product",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "jokebook": {
+    "starter": "1.0.0",
+    "preset": "web",
+    "stackSha256": "850953320cc8e9093b9c3286e4279596dbdd274319e2b60ab648977ae4e90307"
+  },
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": "26.13.1"
+  },
+  "scripts": {
+    "dev": "vp run web#dev",
+    "check": "vp run -r check",
+    "build": "vp run web#build",
+    "db:start": "docker compose up -d --wait db",
+    "db:stop": "docker compose stop db",
+    "api": "cargo run --locked -p product-api"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  }
+}

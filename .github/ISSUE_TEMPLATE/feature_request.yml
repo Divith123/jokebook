@@ -1,0 +1,38 @@
+name: Feature request
+description: Propose a capability, preset or workflow improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user problem should this solve? Describe the workflow, not only the implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the smallest useful change and its trade-offs.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What existing commands, packages or workflows did you try?
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility
+      description: Does this affect a released starter revision, catalog hash, preset, public flag or the JSON output contract?
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I checked the README and existing issues for this request.
+          required: true
+        - label: I understand that adding a preset or automated recipe requires real generation and build verification, not only documentation.
+          required: true

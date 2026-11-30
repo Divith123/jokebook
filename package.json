@@ -1,0 +1,87 @@
+{
+  "name": "@divithselvam/jokebook",
+  "description": "Versioned project generator for SvelteKit, Rust/Axum, PostgreSQL, Tauri and shared-Swift native mobile monorepos",
+  "version": "1.0.0",
+  "author": "Divithselvam",
+  "type": "module",
+  "bin": {
+    "jokebook": "./bin/run.js"
+  },
+  "engines": {
+    "node": "26.13.1",
+    "npm": "11.20.0"
+  },
+  "packageManager": "npm@11.20.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Divith123/jokebook.git"
+  },
+  "bugs": "https://github.com/Divith123/jokebook/issues",
+  "homepage": "https://github.com/Divith123/jokebook",
+  "keywords": [
+    "monorepo",
+    "project-generator",
+    "scaffolding",
+    "svelte",
+    "sveltekit",
+    "rust",
+    "axum",
+    "postgresql",
+    "tauri",
+    "kotlin",
+    "developer-tools",
+    "ai-agents",
+    "oclif",
+    "swift",
+    "swiftui",
+    "jetpack-compose",
+    "android",
+    "ios"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "bin/run.js",
+    "dist",
+    "docs/STACK.md",
+    "CHANGELOG.md"
+  ],
+  "oclif": {
+    "bin": "jokebook",
+    "dirname": "jokebook",
+    "commands": "./dist/commands",
+    "topicSeparator": " ",
+    "topics": {
+      "stack": {
+        "description": "Read the versioned package catalog"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && npm run build:starter",
+    "build:starter": "COPYFILE_DISABLE=1 tar --exclude=.DS_Store --exclude='._*' --exclude=.idea --exclude=.vscode --exclude=node_modules --exclude=.svelte-kit --exclude=.vite --exclude=.gradle --exclude=.kotlin --exclude=local.properties --exclude=target --exclude=build --exclude=gen --exclude=xcuserdata --exclude=.build --exclude=.swiftpm --exclude=DerivedData --exclude='*.xcodeproj' -czf dist/starter-1.0.0-web.tgz --directory starter/1.0.0/web . && COPYFILE_DISABLE=1 tar --exclude=.DS_Store --exclude='._*' --exclude=.idea --exclude=.vscode --exclude=node_modules --exclude=.svelte-kit --exclude=.vite --exclude=.gradle --exclude=.kotlin --exclude=local.properties --exclude=target --exclude=build --exclude=gen --exclude=xcuserdata --exclude=.build --exclude=.swiftpm --exclude=DerivedData --exclude='*.xcodeproj' -czf dist/starter-1.0.0-desktop.tgz --directory starter/1.0.0/desktop . && COPYFILE_DISABLE=1 tar --exclude=.DS_Store --exclude='._*' --exclude=.idea --exclude=.vscode --exclude=node_modules --exclude=.svelte-kit --exclude=.vite --exclude=.gradle --exclude=.kotlin --exclude=local.properties --exclude=target --exclude=build --exclude=gen --exclude=xcuserdata --exclude=.build --exclude=.swiftpm --exclude=DerivedData --exclude='*.xcodeproj' -czf dist/starter-1.0.0-mobile.tgz --directory starter/1.0.0 mobile",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test 'test/**/*.test.ts'",
+    "lint": "eslint src test scripts",
+    "verify": "npm run lint && npm test && npm run verify:package",
+    "verify:package": "node scripts/verify-package.mjs",
+    "prepublishOnly": "npm run verify"
+  },
+  "dependencies": {
+    "@clack/prompts": "1.9.0",
+    "@oclif/core": "5.1.12",
+    "ci-info": "4.5.0",
+    "execa": "10.2.1",
+    "tar": "8.0.3"
+  },
+  "devDependencies": {
+    "@eslint/compat": "2.1.1",
+    "@types/node": "26.6.11",
+    "eslint": "10.16.0",
+    "eslint-config-oclif": "7.1.10",
+    "eslint-config-prettier": "^10.1.8",
+    "typescript": "6.0.3"
+  }
+}

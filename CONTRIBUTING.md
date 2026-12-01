@@ -53,8 +53,8 @@ If you change the catalog or a starter surface:
 4. Update `jokebook.catalog` and `jokebook.starter` in `package.json`, and bump the package version when the release changes.
 5. Regenerate `dist/catalog/` and `dist/starters/` with `npm run build`.
 6. Verify every claimed preset: frozen install, Svelte check and build, Cargo checks and tests, and the native build you changed.
-7. Run the full `init` flow for each claimed preset and confirm both skill installs, the catalog-aware `AGENTS.md`, the catalog digest and `jokebook upgrade --check`.
-8. Test an upgrade from the previous bundled revision, including a clean apply and a conflict refusal.
+7. Run the full `init` flow for each claimed preset and confirm both skill installs, `docs/STACK.md`, the catalog-aware `AGENTS.md`, the Git repository and initial commit, and `jokebook upgrade --check`.
+8. Test an upgrade from every supported bundled revision, including moved catalog, Rust and Compose paths, a clean apply and a conflict refusal.
 
 Generated products keep their recorded catalog revision and hash. A catalog-only change can upgrade without a new starter revision; a source change needs a new starter revision and the old one stays bundled as the upgrade base.
 
@@ -72,10 +72,12 @@ npx --yes node@26.13.1 bin/run.js init sample-product \
   --preset full --dir /tmp/jokebook-e2e/sample-product --no-interactive --json </dev/null
 
 # In the generated product
+test -d .git
+git log -1 --format=%s | grep -q '^Initialize product with Jokebook$'
 pnpm install --frozen-lockfile
 pnpm check
 pnpm build
-cargo test --locked --workspace
+cargo test --manifest-path api/Cargo.toml --locked --workspace
 jokebook upgrade --check --json
 
 # Native targets when the host has the prerequisites

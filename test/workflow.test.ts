@@ -17,7 +17,7 @@ await test('child commands do not inherit npm exec package metadata', async () =
   const originalPath = process.env.PATH
   const originalPackage = process.env.npm_config_package
   process.env.PATH = bin + path.delimiter + (originalPath ?? '')
-  process.env.npm_config_package = '@divithselvam/jokebook@1.1.0'
+  process.env.npm_config_package = '@divithselvam/jokebook@1.2.0'
   try {
     const output = await new Workflow('test').command('npx', ['--version'], {
       cwd, deliverable: 'npx environment',

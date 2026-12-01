@@ -1,7 +1,7 @@
 import {Command, Flags} from '@oclif/core'
 import path from 'node:path'
 
-import {catalogDocument, findProduct, Issue, slug, Workflow} from '../../index.js'
+import {catalogDocument, catalogPath, findProduct, Issue, slug, Workflow} from '../../index.js'
 
 export type CatalogRecipe = {
   aliases: string[]
@@ -36,7 +36,7 @@ const legacySections: CatalogSection[] = [
   {header: 'Capability', heading: 'Desktop packages and operating-system integration', workspace: 'apps/desktop'},
   {header: 'Capability', heading: 'Mobile packages and operating-system integration', workspace: 'apps/mobile'},
   {header: 'Capability', heading: 'Monorepo, delivery and operations', workspace: 'Workspace root, tooling and infrastructure'},
-  {header: 'Capability', heading: 'Rust API and worker packages', workspace: 'services/api and Cargo workspace'},
+  {header: 'Capability', heading: 'Rust API and worker packages', workspace: 'api and Cargo workspace'},
   {header: 'Capability', heading: 'Smaller packages that matter in specialized products', workspace: 'Depends on capability. See setup.'},
   {header: 'Surface', heading: 'The decision', workspace: 'Root architecture and platform foundations'},
   {header: 'Capability', heading: 'Web package catalog', workspace: 'apps/web'},
@@ -153,11 +153,11 @@ function packagePin(selection: string, packageName: string) {
   const pattern = new RegExp('`' + escapePattern(packageName) +
     '@(\\d+(?:\\.\\d+)+(?:[\\-+][\\w.]+)?)`', 'v')
   const match = pattern.exec(selection)
-  if (!match) throw new Issue(`STACK.md does not pin ${packageName} for its automated recipe.`)
+  if (!match) throw new Issue(`The catalog does not pin ${packageName} for its automated recipe.`)
   return match[1]
 }
 
-export function compileCatalog(markdown: string) {
+export function compileCatalog(markdown: string, document = catalogPath) {
   const metadata = catalogMetadata(markdown)
   const sections = metadata?.sections ?? legacySections
   const byHeading = new Map(sections.map((section) => [section.heading, section]))
@@ -176,7 +176,7 @@ export function compileCatalog(markdown: string) {
   }
 
   for (const section of sections) {
-    if (!headings.has(section.heading)) throw new Issue(`STACK.md is missing the declared section "${section.heading}".`)
+    if (!headings.has(section.heading)) throw new Issue(`The catalog is missing the declared section "${section.heading}".`)
   }
 
   const declaredHeaders = new Set(sections.map(({header}) => header))
@@ -221,7 +221,7 @@ export function compileCatalog(markdown: string) {
       section,
       selection: withoutReferences(selected),
       setup: withoutReferences(notes),
-      source: {document: 'STACK.md', line: index + 1, links: references(line)},
+      source: {document, line: index + 1, links: references(line)},
       status: recipe ? `Automated recipe: ${recipe.id}` : 'Catalog recommendation; verify before adopting',
       versions: versionList(selected),
       workspace: byHeading.get(section)?.workspace ?? 'See catalog setup',
@@ -231,11 +231,11 @@ export function compileCatalog(markdown: string) {
 
   for (const declaredSection of sections) {
     if (!seenSections.has(declaredSection.heading)) {
-      throw new Issue(`STACK.md section "${declaredSection.heading}" has no "${declaredSection.header}" table.`)
+      throw new Issue(`The catalog section "${declaredSection.heading}" has no "${declaredSection.header}" table.`)
     }
   }
 
-  if (rows.length === 0) throw new Issue('No capability rows were found in STACK.md.')
+  if (rows.length === 0) throw new Issue('No capability rows were found in the catalog.')
   for (const recipe of metadata?.recipes ?? []) {
     const row = rows.find(({id}) => id === recipe.capability)
     if (!row) throw new Issue(`Catalog recipe ${recipe.id} points at unknown capability "${recipe.capability}".`)
@@ -245,8 +245,8 @@ export function compileCatalog(markdown: string) {
   return {metadata, rows}
 }
 
-export function entries(markdown: string) {
-  return compileCatalog(markdown).rows
+export function entries(markdown: string, document?: string) {
+  return compileCatalog(markdown, document).rows
 }
 
 export function recipeVersion(rows: CatalogRow[], recipe: CatalogRecipe) {
@@ -270,7 +270,7 @@ export function lookup(catalog: ReturnType<typeof entries>, capability: string) 
 }
 
 export default class List extends Command {
-  static override description = 'List package and platform capabilities from STACK.md'
+  static override description = 'List package and platform capabilities from the catalog'
   static override flags = {json: Flags.boolean({description: 'Emit JSON'})}
 
   async run() {
@@ -280,8 +280,8 @@ export default class List extends Command {
       workflow.stage = 'catalog'
       const product = await findProduct()
       if (product) workflow.starterRevision = product.marker.starter
-      const {digest, text} = await catalogDocument(product)
-      return {capabilities: entries(text), stackSha256: digest}
+      const {digest, file, text} = await catalogDocument(product)
+      return {capabilities: entries(text, file), stackSha256: digest}
     }, (result) => result.capabilities.map(({capability, id}) => `${id}  ${capability}`).join('\n'))
   }
 }

@@ -28,9 +28,9 @@ export default class Upgrade extends Command {
       workflow.destination = product.cwd
       workflow.starterRevision = product.marker.starter
       workflow.stage = 'catalog'
-      const {digest} = await catalogDocument(product)
+      const {digest, file} = await catalogDocument(product)
       workflow.stage = 'upgrade'
-      const plan = await planUpgrade(product, digest)
+      const plan = await planUpgrade(product, digest, file)
       if (flags.apply && plan.status !== 'up-to-date') {
         const report = await applyUpgrade(product, plan)
         workflow.stage = 'complete'

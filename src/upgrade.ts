@@ -6,10 +6,10 @@ import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
 
-import {catalogDocument, Issue, type Preset, presets, type Product, type ProductMarker, release} from './index.js'
+import {catalogDocument, catalogPath, Issue, type Preset, presets, type Product, type ProductMarker, release} from './index.js'
 import {extractStarter, starterIndex} from './starter.js'
 
-type Action = 'add' | 'conflict' | 'merge' | 'remove' | 'update'
+type Action = 'add' | 'conflict' | 'merge' | 'move' | 'remove' | 'update'
 type JsonObject = Record<string, unknown>
 type Content = Uint8Array
 type Write = {content: Content; mode: number}
@@ -208,6 +208,66 @@ function isBinary(content: Content) {
   return content.includes(0)
 }
 
+// Starter 1.2.0 moved the Rust workspace into api/ and local Compose under devops/.
+const movedFiles = new Map([
+  ['Cargo.lock', 'api/Cargo.lock'],
+  ['Cargo.toml', 'api/Cargo.toml'],
+  ['compose.yaml', 'devops/local/backend/compose.yaml'],
+  ['services/api/Cargo.toml', 'api/crates/server/Cargo.toml'],
+  ['services/api/src/main.rs', 'api/crates/server/src/main.rs'],
+  ['src/lib.rs', 'api/crates/core/src/lib.rs'],
+])
+
+type MovePlan = {
+  actions: UpgradeAction[]
+  baseRoot: string
+  conflicts: UpgradeAction[]
+  currentRoot: string
+  nextRoot: string
+  work: string
+  writes: Map<string, Write>
+}
+
+async function planMove(from: string, to: string, plan: MovePlan, counter: number) {
+  const currentPath = path.join(plan.currentRoot, from)
+  const [current, base, next] = await Promise.all([
+    readOptional(currentPath),
+    readOptional(path.join(plan.baseRoot, from)),
+    readOptional(path.join(plan.nextRoot, to)),
+  ])
+  if (!current || !base || !next) return false
+  const target = path.join(plan.currentRoot, to)
+  if (await readOptional(target)) {
+    plan.conflicts.push(change('conflict', to, `A local file already occupies the destination of the moved starter file ${from}.`))
+    return true
+  }
+
+  let content: Content = next
+  let reason = `Moved from ${from}.`
+  if (digest(current) !== digest(base) && digest(base) !== digest(next)) {
+    if (isBinary(current) || isBinary(base) || isBinary(next)) {
+      plan.conflicts.push(change('conflict', to, `The moved starter file ${from} changed in both the product and the new starter.`))
+      return true
+    }
+
+    const merged = await mergeText(plan.work, current, base, next, `move-${counter}`)
+    if (merged.conflict) {
+      plan.conflicts.push(change('conflict', to, `The moved starter file ${from} changed in both the product and the new starter.`))
+      return true
+    }
+
+    content = merged.content
+    reason = `Moved from ${from} and merged with local edits; review the result.`
+  } else if (digest(current) !== digest(base)) {
+    content = current
+  }
+
+  const mode = (await stat(currentPath)).mode % 0o1000
+  plan.writes.set(to, {content, mode})
+  plan.actions.push(change('move', to, reason), change('remove', from, `Moved to ${to}.`))
+  return true
+}
+
 async function planFile(
   file: string,
   currentPath: string,
@@ -312,7 +372,7 @@ function report(plan: UpgradePlan) {
   return lines.join('\n')
 }
 
-export async function planUpgrade(product: Product, currentDigest: string): Promise<UpgradePlan> {
+export async function planUpgrade(product: Product, currentDigest: string, currentCatalogFile: string): Promise<UpgradePlan> {
   const from = product.marker.starter
   if (!revisionPattern.test(from)) throw new Issue(`The product records an invalid starter revision: ${from}.`)
   const to = release.revision
@@ -326,17 +386,21 @@ export async function planUpgrade(product: Product, currentDigest: string): Prom
     status: 'up-to-date', to, warnings: [], writes: new Map(),
   }
   if (currentDigest !== stackSha256 && product.marker.catalog === release.catalog) {
-    throw new Issue(`The product records catalog ${release.catalog}, but its STACK.md does not match the bundled catalog.`)
+    throw new Issue(`The product records catalog ${release.catalog}, but its ${currentCatalogFile} does not match the bundled catalog.`)
   }
 
   if (from === to) {
-    if (currentDigest === stackSha256 && product.marker.catalog === release.catalog) return basePlan
+    const isCatalogMoved = currentCatalogFile !== catalogPath
+    if (!isCatalogMoved && currentDigest === stackSha256 && product.marker.catalog === release.catalog) return basePlan
     const writes = new Map<string, Write>()
     const actions: UpgradeAction[] = []
-    if (currentDigest !== stackSha256) {
-      writes.set('STACK.md', {content: bytes(catalog), mode: 0o644})
-      actions.push(change('update', 'STACK.md',
-        `Catalog updated from ${product.marker.catalog ?? 'an earlier revision'} to ${release.catalog}.`))
+    if (isCatalogMoved || currentDigest !== stackSha256) {
+      writes.set(catalogPath, {content: bytes(catalog), mode: 0o644})
+      actions.push(isCatalogMoved
+        ? change('move', catalogPath, `Moved from ${currentCatalogFile}.`)
+        : change('update', catalogPath,
+          `Catalog updated from ${product.marker.catalog ?? 'an earlier revision'} to ${release.catalog}.`))
+      if (isCatalogMoved) actions.push(change('remove', currentCatalogFile, `Moved to ${catalogPath}.`))
     }
 
     if (product.marker.catalog !== release.catalog) {
@@ -351,7 +415,7 @@ export async function planUpgrade(product: Product, currentDigest: string): Prom
       ...basePlan,
       actions,
       status: 'ready',
-      warnings: ['Review the catalog diff and commit the updated STACK.md and package.json marker.'],
+      warnings: [`Review the catalog diff and commit the updated ${catalogPath} and package.json marker.`],
       writes,
     }
   }
@@ -380,8 +444,21 @@ export async function planUpgrade(product: Product, currentDigest: string): Prom
     const writes = new Map<string, Write>()
     const actions: UpgradeAction[] = []
     const conflicts: UpgradeAction[] = []
+    const moved = new Set<string>()
     let counter = 0
+    for (const [source, destination] of movedFiles) {
+      if (!oldFiles.has(source) || !newFiles.has(destination)) continue
+      counter += 1
+      if (await planMove(source, destination, {
+        actions, baseRoot: oldRoot, conflicts, currentRoot: product.cwd, nextRoot: newRoot, work, writes,
+      }, counter)) {
+        moved.add(source)
+        moved.add(destination)
+      }
+    }
+
     for (const file of paths) {
+      if (file === catalogPath || file === currentCatalogFile || moved.has(file)) continue
       const currentPath = safeTarget(product.cwd, file)
       const write = (content: Content) => {
         writes.set(file, {content, mode: 0o644})
@@ -443,9 +520,13 @@ export async function planUpgrade(product: Product, currentDigest: string): Prom
       }
     }
 
-    if (currentDigest !== stackSha256) {
-      writes.set('STACK.md', {content: bytes(catalog), mode: 0o644})
-      actions.push(change('update', 'STACK.md', `Catalog updated to ${release.catalog}.`))
+    const isCatalogMoved = currentCatalogFile !== catalogPath
+    if (isCatalogMoved || currentDigest !== stackSha256) {
+      writes.set(catalogPath, {content: bytes(catalog), mode: 0o644})
+      actions.push(isCatalogMoved
+        ? change('move', catalogPath, `Moved from ${currentCatalogFile}.`)
+        : change('update', catalogPath, `Catalog updated to ${release.catalog}.`))
+      if (isCatalogMoved) actions.push(change('remove', currentCatalogFile, `Moved to ${catalogPath}.`))
     }
 
     const warnings = []

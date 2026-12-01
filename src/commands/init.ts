@@ -1,6 +1,6 @@
 import * as prompts from '@clack/prompts'
 import {Args, Command, Flags} from '@oclif/core'
-import {lstat, mkdtemp, readFile, rename, rm, rmdir, writeFile} from 'node:fs/promises'
+import {lstat, mkdir, mkdtemp, readFile, rename, rm, rmdir, writeFile} from 'node:fs/promises'
 import path from 'node:path'
 
 import type {CatalogRecipe} from './stack/list.js'
@@ -8,6 +8,7 @@ import type {CatalogRecipe} from './stack/list.js'
 import {
   assertDestination,
   catalogDocument,
+  catalogPath,
   Issue,
   isUnattended,
   type Preset,
@@ -81,6 +82,7 @@ function plan(settings: Settings) {
     'Starter ' + release.revision,
     'Recipes: ' + (settings.recipes.join(', ') || 'none'),
     'Skills: ' + skills.map(({name}) => name).join(', '),
+    'Git: initialize a repository and create an initial commit',
   ].join('\n')
 }
 
@@ -129,6 +131,18 @@ async function applyRecipes(workflow: Workflow, stage: string, recipes: string[]
   await applyRecipes(workflow, stage, recipes, index + 1)
 }
 
+export async function initializeRepository(workflow: Workflow, directory: string) {
+  const options = {cwd: directory, deliverable: 'product Git repository'}
+  await workflow.command('git', ['init', '--quiet'], options)
+  await workflow.command('git', ['add', '--all'], {...options, deliverable: 'product Git index'})
+  await workflow.command('git', [
+    '-c', 'user.name=Jokebook',
+    '-c', 'user.email=jokebook@localhost',
+    '-c', 'commit.gpgsign=false',
+    'commit', '--quiet', '--no-verify', '-m', 'Initialize product with Jokebook',
+  ], {...options, deliverable: 'product initial commit'})
+}
+
 async function materialize(workflow: Workflow, settings: Settings) {
   const {destination, preset, product, recipes} = settings
   const isDesktop = ['desktop', 'full'].includes(preset)
@@ -137,7 +151,8 @@ async function materialize(workflow: Workflow, settings: Settings) {
   try {
     await extractStarter(release.revision, preset, stage)
     const {digest, text} = await catalogDocument()
-    await writeFile(path.join(stage, 'STACK.md'), text)
+    await mkdir(path.join(stage, path.dirname(catalogPath)), {recursive: true})
+    await writeFile(path.join(stage, catalogPath), text)
     const manifest = path.join(stage, 'package.json')
     const starterManifest = await readJson<Record<string, unknown>>(manifest)
     const marker = {catalog: release.catalog, preset, stackSha256: digest, starter: release.revision}
@@ -157,6 +172,8 @@ async function materialize(workflow: Workflow, settings: Settings) {
     await workflow.command('pnpm', ['install', '--frozen-lockfile'], {cwd: stage, deliverable: 'product dependencies'})
     await applyRecipes(workflow, stage, recipes)
     await installSkills(workflow, stage)
+    workflow.stage = 'repository'
+    await initializeRepository(workflow, stage)
     workflow.stage = 'finalize'
     workflow.checkCancelled()
     await assertDestination(destination)
@@ -235,6 +252,6 @@ export default class Init extends Command {
       return {created: settings.destination, dryRun: false as const, skills: skills.map(({name}) => name)}
     }, (result) => result.dryRun
       ? result.plan
-      : `Created ${result.created}\nRun pnpm dev from the project root. See README.md for the API and native targets.`)
+      : `Created ${result.created}\nInitialized Git with an initial commit. Run pnpm dev from the project root. See README.md for the API and native targets.`)
   }
 }

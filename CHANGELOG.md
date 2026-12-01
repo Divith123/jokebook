@@ -2,6 +2,25 @@
 
 All notable changes to Jokebook are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-01
+
+### Added
+
+- `packages/ui`, a real shared Svelte component package used by both the web and desktop clients.
+- Generated `dev:web`, `dev:desktop` and `dev:mobile` commands. `dev:web` runs the API with the web app, `dev:desktop` adds the Tauri client, and `dev:mobile` binds the API to the local network and launches a native mobile app.
+- Generated Git repositories. `jokebook init` runs `git init` in the completed staging directory, stages the product and creates an initial commit authored by Jokebook.
+- `/target` and `/api/target` ignore rules in the generated `.gitignore`.
+
+### Changed
+
+- The pinned catalog now lives at `docs/STACK.md`; generated agent guidance, README files, catalog lookup and upgrades use that path.
+- The Rust workspace moved to `api/Cargo.toml`, with the domain core at `api/crates/core` and the Axum API at `api/crates/server`. The Tauri host joins the workspace from `apps/desktop/src-tauri`.
+- Local Compose services moved to `devops/local/backend/compose.yaml`; the `db:start` and `db:stop` scripts reference that path. Generated READMEs document `devops/<platform>/<frontend|backend>` for hosted environments.
+- Starter and catalog revisions are 1.2.0. Catalog 1.2.0 updates the workspace metadata and repository tree.
+- `jokebook upgrade` moves the catalog, Rust workspace and local Compose file from 1.0.0 and 1.1.0 layouts while preserving local edits through three-way merges.
+- The mobile overlay is generated at `apps/mobile` for the `mobile` and `full` presets.
+- Documentation, archive tests and upgrade tests cover the new layout and development commands.
+
 ## [1.1.0] - 2026-12-01
 
 ### Added
@@ -60,5 +79,6 @@ All notable changes to Jokebook are documented here. The format follows [Keep a 
 - Existing non-empty destinations are refused.
 - A staged product is moved into place only after dependency installation, recipe checks and both skill verifications succeed.
 
+[1.2.0]: https://github.com/Divith123/jokebook/releases/tag/v1.2.0
 [1.1.0]: https://github.com/Divith123/jokebook/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Divith123/jokebook/releases/tag/v1.0.0

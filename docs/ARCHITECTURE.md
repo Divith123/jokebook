@@ -46,13 +46,14 @@ The desktop archive contains the web foundation plus the Tauri client. The mobil
 1. Reads the starter index and extracts the selected surface.
 2. Extracts the mobile overlay when the preset needs it.
 3. Validates the bundled catalog against `dist/catalog/index.json`.
-4. Copies the current `STACK.md` into the staged product.
+4. Copies the current catalog into `docs/STACK.md` in the staged product.
 5. Writes the product name and `jokebook` marker into `package.json`.
 6. Rewrites the Tauri product name, identifier and window title when the desktop surface is present.
 7. Runs `pnpm install --frozen-lockfile`.
 8. Applies selected recipes.
 9. Installs both skills and verifies their identity and provenance.
-10. Re-checks the destination and renames the staging directory into place.
+10. Initializes a Git repository and creates the initial commit.
+11. Re-checks the destination and renames the staging directory into place.
 
 The staging directory is always removed in a `finally` block. A failure never leaves a half-generated product at the destination.
 
@@ -63,28 +64,28 @@ Each generated `package.json` contains:
 ```json
 {
   "jokebook": {
-    "catalog": "1.1.0",
+    "catalog": "1.2.0",
     "preset": "web",
-    "stackSha256": "14f8bf06942076bf593e89e20f6413677fbf8f0cf4aee9151fbe87e604150e17",
-    "starter": "1.1.0"
+    "stackSha256": "7dbbc7f0a44a1d424646e9ce6c51598e69c4738d2772ed17db3844aa2d1282e5",
+    "starter": "1.2.0"
   }
 }
 ```
 
-`findProduct()` walks upward from the current directory until it finds this marker. Commands then read the product's own `STACK.md` and compare its SHA-256 with the marker. A modified catalog stops the command instead of silently using different package guidance.
+`findProduct()` walks upward from the current directory until it finds this marker. Commands then read the product's own `docs/STACK.md` and compare its SHA-256 with the marker. Products generated before starter 1.2.0 keep the catalog at `STACK.md`; the CLI reads that legacy path and moves it on upgrade. A modified catalog stops the command instead of silently using different package guidance.
 
 Outside a product, `catalogDocument()` reads `dist/catalog/index.json`, requires the recorded revision to equal `jokebook.catalog` from `package.json`, and verifies `dist/catalog/STACK.md` against the recorded digest. A stale or edited package fails visibly.
 
 ## Catalog parsing
 
-Catalog `1.1.0` carries a `<!-- jokebook-catalog ... -->` JSON block. It declares:
+Catalog `1.2.0` carries the `<!-- jokebook-catalog ... -->` JSON block introduced in `1.1.0`. It declares:
 
 - Each section heading, its table header and the workspace that owns its rows.
 - Each automated recipe: id, aliases, capability, implementation, package, summary and workspace.
 
 `compileCatalog()` verifies that every declared section exists, that declared tables are not used from the wrong section, and that capability ids are unique. Recipe metadata must point at a real capability, use a unique slug, declare a relative workspace path, and pin the exact package version in that capability's selection. A declaration that cannot be satisfied fails the command instead of falling back to invented guidance.
 
-Catalog `1.0.0` predates the metadata block. Its frozen section ownership map lives in `src/commands/stack/list.ts` and is used only when no metadata block is present. Every newer catalog must declare its own metadata.
+Catalog `1.0.0` predates the metadata block. Its frozen section ownership map lives in `src/commands/stack/list.ts` and is used only when no metadata block is present. Every newer catalog must declare its own metadata; `1.1.0` and `1.2.0` do.
 
 `stack list` returns every capability with its slug, section, selection, setup, versions, workspace, source line, links and status. `stack show` resolves the same rows by capability slug or unique package name. Automated recipes report their recipe id; other rows remain recommendations.
 
@@ -103,7 +104,7 @@ It then verifies:
 - `skills-lock.json` records the expected source repository, `sourceType: "github"`, `installMode: "copy"` and a 40-character commit.
 - The installed skill is recorded in the JSON result.
 
-The starter's `AGENTS.md` tells agents to load both skills, treat `STACK.md` as the canonical catalog, and inspect upgrades before applying them. It is shipped with the starter and never generated interactively.
+The starter's `AGENTS.md` tells agents to load both skills, treat `docs/STACK.md` as the canonical catalog, and inspect upgrades before applying them. It is shipped with the starter and never generated interactively.
 
 ## Recipes
 
@@ -123,7 +124,7 @@ Recipes require the product to use the CLI's current starter revision. Older pro
 
 ## Upgrade planning and application
 
-`upgrade` compares the marker's starter revision with the CLI's current revision. If they match, it only checks the catalog digest and can perform a catalog-only update of `STACK.md` and the marker. If they differ, both revisions must be bundled in `dist/starters/`, and the command extracts the product preset's old and new surfaces into a temporary directory.
+`upgrade` compares the marker's starter revision with the CLI's current revision. If they match, it only checks the catalog digest and can perform a catalog-only update of `docs/STACK.md` and the marker. If they differ, both revisions must be bundled in `dist/starters/`, and the command extracts the product preset's old and new surfaces into a temporary directory.
 
 Every starter path is planned with a three-way comparison of the product file, the bundled old starter and the bundled new starter:
 
@@ -134,6 +135,7 @@ Every starter path is planned with a three-way comparison of the product file, t
 - Files added by the starter and already occupied locally are conflicts.
 - Files removed by the starter are removed only when the product copy matches the old starter.
 - Binary files changed on both sides are conflicts.
+- The 1.2.0 layout moves the catalog to `docs/STACK.md`, the root `Cargo.toml`, `Cargo.lock` and `src/lib.rs` plus `services/api/` into `api/`, and `compose.yaml` into `devops/local/backend/`; a moved file keeps local edits through the same three-way merge.
 
 A plan with conflicts has status `blocked`. `upgrade --check` prints the plan and writes nothing. `upgrade --apply` refuses a blocked plan before touching any file.
 
@@ -158,7 +160,8 @@ There is no hosted CI. `npm run verify` is the local gate:
 ## Constraints
 
 - One pnpm workspace and root lockfile per product.
-- One Cargo workspace for the Rust API.
+- One Cargo workspace for the Rust API under `api/`.
+- One Git repository per generated product, initialized with an initial commit.
 - No interactive child processes.
 - No silent fallbacks for missing prerequisites, failed skill installs or catalog drift.
 - No starter edits in place after a revision is released.

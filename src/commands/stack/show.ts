@@ -15,8 +15,8 @@ export default class Show extends Command {
       workflow.stage = 'catalog'
       const product = await findProduct()
       if (product) workflow.starterRevision = product.marker.starter
-      const {digest, text} = await catalogDocument(product)
-      const capability = lookup(entries(text), args.capability)
+      const {digest, file, text} = await catalogDocument(product)
+      const capability = lookup(entries(text, file), args.capability)
       if (!capability) throw new Issue(`Unknown capability "${args.capability}". Run jokebook stack list.`)
       return {capability, stackSha256: digest}
     }, (result) => {

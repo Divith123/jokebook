@@ -1,7 +1,7 @@
 {
   "name": "@divithselvam/jokebook",
   "description": "Versioned project generator for SvelteKit, Rust/Axum, PostgreSQL, Tauri and shared-Swift native mobile monorepos",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Divithselvam",
   "type": "module",
   "bin": {
@@ -48,8 +48,8 @@
     "CHANGELOG.md"
   ],
   "jokebook": {
-    "catalog": "1.1.0",
-    "starter": "1.1.0",
+    "catalog": "1.2.0",
+    "starter": "1.2.0",
     "pnpm": "12.25.1",
     "skillsCli": "1.9.1",
     "skills": [

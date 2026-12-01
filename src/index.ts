@@ -39,6 +39,9 @@ export const release = Object.freeze({
 
 export const {skills} = config
 
+export const catalogPath = 'docs/STACK.md'
+export const legacyCatalogPath = 'STACK.md'
+
 export const presets = {
   desktop: 'Web foundation and Tauri desktop',
   full: 'Web, Tauri desktop and shared-Swift mobile',
@@ -275,23 +278,25 @@ async function readCatalog(file: string): Promise<string> {
 
 export async function catalogDocument(product?: Product) {
   if (product) {
-    let text: string
-    try {
-      text = await readFile(path.resolve(product.cwd, 'STACK.md'), 'utf8')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        throw new Issue('STACK.md is missing from this product. Restore the catalog recorded in package.json before continuing.')
+    const candidates = await Promise.all([catalogPath, legacyCatalogPath].map(async (candidate) => {
+      try {
+        return {file: candidate, text: await readFile(path.resolve(product.cwd, candidate), 'utf8')}
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+        throw error
       }
-
-      throw error
+    }))
+    const found = candidates.find((candidate) => candidate !== undefined)
+    if (!found) {
+      throw new Issue(`${catalogPath} is missing from this product. Restore the catalog recorded in package.json before continuing.`)
     }
 
-    const digest = createHash('sha256').update(text).digest('hex')
+    const digest = createHash('sha256').update(found.text).digest('hex')
     if (digest !== product.marker.stackSha256) {
-      throw new Issue('STACK.md differs from the recorded revision. Restore the original catalog before continuing.')
+      throw new Issue(`${found.file} differs from the recorded revision. Restore the original catalog before continuing.`)
     }
 
-    return {digest, text}
+    return {...found, digest}
   }
 
   const index = await readJson<CatalogIndex>(packageFile('../dist/catalog/index.json')).catch((error: unknown) => {
@@ -311,7 +316,7 @@ export async function catalogDocument(product?: Product) {
     throw new Issue('The bundled catalog does not match its recorded SHA-256. Reinstall Jokebook.')
   }
 
-  return {digest, text}
+  return {digest, file: catalogPath, text}
 }
 
 export function slug(value: string) {
